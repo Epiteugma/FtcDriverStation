@@ -9,6 +9,7 @@ const ROBOCOL_PORT = 20884;
 let socket = createSocket('udp4').bind(ROBOCOL_PORT);
 
 ipcMain.on('send', (_, packet, to) => _sendPacket(packet, to));
+socket.on('message', (packet, from) => _onPacket(packet.buffer, from));
 
 // Rumble fallback for DS4-layout pads without kernel force-feedback (e.g. ZEROPLUS P4 on hid-generic).
 // FTCDS_HIDRAW_SYSROOT / FTCDS_HIDRAW_DEVROOT only exist for testing against a fake /sys tree.
@@ -21,15 +22,10 @@ const hidrawRumble = new HidrawRumble(
 
 ipcMain.handle('rumble', (_, vendor: string, product: string, large: number, small: number) => {
     // hidraw only exists on Linux; elsewhere the renderer uses Gamepad.vibrationActuator
-    if (process.platform !== 'linux') return { ok: false, via: 'hidraw', error: 'unsupported-platform' };
+	if (process.platform !== 'linux') return { ok: false, via: 'hidraw', error: 'unsupported-platform' };
 
-    try {
-        return hidrawRumble.rumble(String(vendor), String(product), Number(large) || 0, Number(small) || 0);
-    } catch (e) {
-        return { ok: false, via: 'hidraw', error: String(e) };
-    }
+    return hidrawRumble.rumble(String(vendor), String(product), Number(large) || 0, Number(small) || 0);
 });
-socket.on('message', (packet, from) => _onPacket(packet.buffer, from));
 
 let window: BrowserWindow;
 

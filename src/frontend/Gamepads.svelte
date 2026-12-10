@@ -27,7 +27,7 @@
     const pressedKeys = new Set<string>();
 
     // Raw gamepad debug logging: env FTCDS_GAMEPAD_DEBUG=1 (via preload) or toggle with Ctrl+Shift+G (persisted)
-    let gamepadDebug = !!(window as any).robocol?.gamepadDebug || localStorage.getItem('ftcdsGamepadDebug') === '1';
+    let gamepadDebug = window.robocol.gamepadDebug || localStorage.getItem('ftcdsGamepadDebug') === '1';
     let ids = $state({ 1: '', 2: '' });
 
     function poll() {
