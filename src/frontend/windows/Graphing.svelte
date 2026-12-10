@@ -6,17 +6,17 @@
     const HISTORY_TIME = 60e3;
     const DEFAULT_SET_COLORS = ['#0000ff', '#dc143c', '#008000', '#ffa500', '#4b0082', '#1e90ff'];
 
+    // Time axis origin: first sample after window open / last clear (ms epoch)
+    const TIME_TICK_STEPS = [0.5, 1, 2, 5, 10, 15, 30, 60];
+    const MIN_TICK_SPACING_PX = 60;
+    const AXIS_WIDTH = 62; // px per extra right-hand axis
+
     let padding = {
         left: 60,
         right: 0,
         top: 0,
         bottom: 42, // room for time tick labels + 't (s)' axis label
     };
-
-    // Time axis origin: first sample after window open / last clear (ms epoch)
-    let startTime: number | null = null;
-    const TIME_TICK_STEPS = [0.5, 1, 2, 5, 10, 15, 30, 60];
-    const MIN_TICK_SPACING_PX = 60;
 
     let square = {
         width: 20,
@@ -35,14 +35,19 @@
         time: 500,
     };
 
+    let startTime: number | null = null;
+    let ownAxes = $state(true);
     let datasets = $state([]);
 
     // y-axis mode: own auto-scaled axis per selected series (default) or one shared axis
-    let ownAxes = $state(true);
-    const AXIS_WIDTH = 62; // px per extra right-hand axis
-    type YScale = { min: number; step: number; };
+    interface YScale {
+    	min: number;
+     	step: number;
+    }
+
     let setScales = new Map<string, YScale>(); // per-series scale for the current frame
     let rightAxes: { key: string; color: string; }[] = []; // extra axes (2nd, 3rd, ... series) on the right
+
     // remember checkbox/colour per key so a cleared or temporarily missing series comes back selected
     const remembered: { [key: string]: { enabled: boolean; color: string } } = {};
 
@@ -68,7 +73,7 @@
     onMount(() => {
         new ResizeObserver(resize).observe(graph);
         ctx = graph.getContext('2d')!;
-        
+
         draw();
     });
 
@@ -123,7 +128,7 @@
         setInterval(debug, 200);
     });
 
-    function processTelemetry(telemetry: Telemetry) {        
+    function processTelemetry(telemetry: Telemetry) {
         let data: { [key: string]: number; } = {};
         let time = Date.now();
         if (startTime === null) startTime = time;
@@ -239,12 +244,14 @@
             });
 
             let first = setScales.get(sets[0].key)!;
+
             scale.min = first.min;
             scale.step = first.step;
             return;
         }
 
         let min = null, max = null;
+
         for (let r of ranges) {
             if (!r) continue;
             if (min === null || r.min < min) min = r.min;
@@ -252,8 +259,10 @@
         }
 
         let shared = min === null ? { min: -1, step: 2.2 / horizontalLines } : toScale(min, max, horizontalLines);
+
         scale.min = shared.min;
         scale.step = shared.step;
+
         for (let set of sets) setScales.set(set.key, shared);
     }
 
@@ -276,8 +285,10 @@
         // reserve room on the right for the extra y-axes
         let multi = isMultiAxis();
         let sets = enabledSets();
+
         rightAxes = multi ? sets.slice(1).map(set => ({ key: set.key, color: set.color })) : [];
         padding.right = rightAxes.length * AXIS_WIDTH;
+
         let leftColor = multi ? sets[0].color : 'black';
 
         let outerBounds = {
@@ -334,10 +345,12 @@
         ctx.globalAlpha = 1;
         ctx.fillStyle = leftColor;
         ctx.fillRect(innerBounds.x - 1, innerBounds.y, 2, innerBounds.height);
+
         for (let k = 0; k < rightAxes.length; k++) {
             ctx.fillStyle = rightAxes[k].color;
             ctx.fillRect(innerBounds.x + innerBounds.width + k * AXIS_WIDTH, innerBounds.y, 2, innerBounds.height);
         }
+
         ctx.fillStyle = 'black';
 
         for (let i = 0; i < verticalLines; i++) {
@@ -441,7 +454,7 @@
                     upperIndex = j;
                 }
             }
-    
+
             if (!lower || !upper) continue;
 
             points.push({
@@ -481,7 +494,7 @@
         let x = innerBounds.x + innerBounds.width - elapsed * square.width;
         let y = innerBounds.y + innerBounds.height - (point.value - sc.min) / sc.step * square.height;
 
-        let oob = 
+        let oob =
             innerBounds.x > x || x > innerBounds.x + innerBounds.width ||
             innerBounds.y > y || y > innerBounds.y + innerBounds.height
         ;
@@ -490,7 +503,7 @@
 
         ctx.beginPath();
         ctx.arc(x, y, 3, 0, Math.PI * 2);
-        ctx.closePath();        
+        ctx.closePath();
 
         ctx.fillStyle = ctx.strokeStyle = color;
         ctx.globalAlpha = 0.3;
@@ -517,7 +530,7 @@
         let x = innerBounds.x + innerBounds.width - elapsed * square.width;
         let y = innerBounds.y + innerBounds.height - (point.value - sc.min) / sc.step * square.height;
 
-        let oob = 
+        let oob =
             innerBounds.x > x || x > innerBounds.x + innerBounds.width ||
             innerBounds.y > y || y > innerBounds.y + innerBounds.height
         ;
@@ -571,7 +584,7 @@
         if (isX && !marker.vertical) return;
         if (!isX && !marker.horizontal) return;
         if (i % 2 != 0) return;
-        
+
         ctx.save();
         ctx.globalAlpha = 1;
         ctx.fillStyle = color;
@@ -660,12 +673,12 @@
 
             for (let j = 0; j < set.data.length; j++) {
                 let point = set.data[j];
-                
+
                 if (!(point.time in timestamped)) {
                     timestamped[point.time] = {};
                     timestamps.push(point.time);
                 }
-                
+
                 timestamped[point.time][i] = point.value;
             }
         }
@@ -698,7 +711,7 @@
         let a = document.createElement('a');
         a.download = 'telemetry.csv';
         a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-        
+
         a.click();
         a.remove();
     }
@@ -775,7 +788,7 @@
             <path d="M690-240h190v80H610l80-80Zm-500 80-85-85q-23-23-23.5-57t22.5-58l440-456q23-24 56.5-24t56.5 23l199 199q23 23 23 57t-23 57L520-160H190Z"/>
         </svg>
     </div>
-    
+
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="graph-holder" onmousemove={mousemove} onmouseleave={() => (tooltip.show = false)}>
         <div
@@ -881,7 +894,7 @@
         display: flex;
         flex-direction: column;
         padding: 10px;
-        
+
         margin: 5px;
         box-sizing: border-box;
 
@@ -928,7 +941,7 @@
     h1 {
         -webkit-app-region: drag;
         width: calc(100% - 20px);
-        
+
         margin: 0;
         margin-bottom: 10px;
     }
