@@ -1,6 +1,6 @@
 {
 	"name": "ftc-pc-ds",
-	"version": "1.4.1",
+	"version": "1.5.0",
 	"main": "build/index.js",
 	"author": "",
 	"license": "MIT",
@@ -10,8 +10,8 @@
 	},
 	"description": "",
 	"devDependencies": {
-		"electron": "^39.2.7",
-		"electron-builder": "^26.6.0",
+		"electron": "^45.7.0",
+		"electron-builder": "^26.18.0",
 		"esbuild": "^0.27.2",
 		"esbuild-svelte": "^0.9.4",
 		"svelte": "^5.46.3",
