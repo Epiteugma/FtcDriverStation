@@ -2,7 +2,7 @@
     import GamepadPacket, { GamepadID } from '../librobocol/packets/gamepad';
     import Gamepad from './Gamepad.svelte';
     import { normalize, debugLog } from '../util/gamepadNormalize';
-    import { showNotice, rumble } from '../util/robocol.svelte';
+    import { showNotice, rumble, sendGamepads } from '../util/robocol.svelte';
     import { gamepadDisplayName } from '../util/rumble';
 
     const DEADZONE = 0.1;
@@ -31,8 +31,6 @@
     let ids = $state({ 1: '', 2: '' });
 
     function poll() {
-        requestAnimationFrame(poll);
-
         let gamepads = navigator.getGamepads();
 
         if (gamepadDebug) for (const g of gamepads) debugLog(g);
@@ -115,7 +113,7 @@
             else packet.b = false;
         }
 
-        gamepad.needsUpdate = needsUpdate(packet, oldPacket);
+        gamepad.needsUpdate ||= needsUpdate(packet, oldPacket);
         gamepad.latestData = packet;
     }
 
@@ -152,7 +150,7 @@
         packet.dpadLeft = pressedKeys.has('KeyJ');
         packet.dpadRight = pressedKeys.has('KeyL');
 
-        gamepad.needsUpdate = needsUpdate(packet, oldPacket);
+        gamepad.needsUpdate ||= needsUpdate(packet, oldPacket);
         gamepad.latestData = packet;
     }
 
@@ -257,6 +255,15 @@
         }
     }
 
+    function onBlur() {
+        pressedKeys.clear();
+
+        if (gamepad1.keyboard) updateKeyboard(gamepad1, 1);
+        if (gamepad2.keyboard) updateKeyboard(gamepad2, 2);
+
+        sendGamepads();
+    }
+
     function isTypingTarget(target: EventTarget | null) {
         return target instanceof HTMLInputElement ||
             target instanceof HTMLTextAreaElement ||
@@ -276,10 +283,10 @@
         ].includes(code);
     }
 
-    poll();
+    setInterval(poll, 20);
 </script>
 
-<svelte:window onkeydown={onKeydown} onkeyup={onKeyup} />
+<svelte:window onkeydown={onKeydown} onkeyup={onKeyup} onblur={onBlur} />
 
 <div class="gamepads">
     <span title={gamepad1.index >= 0 && !gamepad1.keyboard ? `Gamepad 1: ${ids[1]}` : 'Gamepad 1: press Start+A (Options+Cross) to bind'}>{#key gamepad1.needsUpdate}<Gamepad style={gamepad1.index === -1 ? 'opacity: 0.5' : 'animation: gamepad-glow 1s'} />{/key}</span>

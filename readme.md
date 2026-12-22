@@ -14,6 +14,11 @@ Prerequisites: you must have [NodeJS](https://nodejs.org/ens) installed
 - Run `npm run build` to build the app
 - Start the app using `npm start`
 
+## FTC Dashboard and Panels
+
+If [FTC Dashboard](https://github.com/acmerobotics/ftc-dashboard) or [Panels](https://github.com/ftcontrol/ftcontrol-panels) is installed on the robot, the buttons in the menu open its page in a separate window.
+These pages do not see gamepads, so only the driver station sends them. They can still start and stop OpModes.
+
 ## Keyboard controller
 
 If a hardware gamepad is not available, the app can send a synthetic gamepad from the keyboard.

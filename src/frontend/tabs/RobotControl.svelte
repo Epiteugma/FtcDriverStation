@@ -2,7 +2,7 @@
     import OpModeSelector from '../OpModeSelector.svelte';
     import OpModePreselect from '../OpModePreselect.svelte';
     import Slider from '../Slider.svelte';
-    import { sendCommand, robot, robotControl, popouts, notice, DEFAULT_OP_MODE_NAME, Commands, TELEMETRY_SYSTEM_NONE_KEY, TELEMETRY_SYSTEM_WARNING_KEY, OpModeState } from '../../util/robocol.svelte';
+    import { sendCommand, stopOpMode, robot, robotControl, popouts, notice, DEFAULT_OP_MODE_NAME, Commands, TELEMETRY_SYSTEM_NONE_KEY, TELEMETRY_SYSTEM_WARNING_KEY, OpModeState } from '../../util/robocol.svelte';
     import { RobotState } from '../../librobocol/types';
 
     let systemTelemetry = $derived.by(() => {
@@ -45,7 +45,7 @@
 
     <button class="danger" disabled={
         robot.state !== RobotState.Running || (robot.opModeState !== OpModeState.Init && robot.opModeState !== OpModeState.Looping) || robot.activeOpMode === DEFAULT_OP_MODE_NAME
-    } onclick={() => sendCommand(Commands.InitOpMode, DEFAULT_OP_MODE_NAME)}>Stop</button>
+    } onclick={stopOpMode}>Stop</button>
 
     <OpModePreselect disabled={(() => {
         let selectedOpMode = robot.opModes.find(o => o.name === robotControl.selectedOpMode);

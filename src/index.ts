@@ -4,10 +4,12 @@ import type { RemoteInfo } from 'dgram';
 import { app, ipcMain, BrowserWindow } from 'electron';
 import { join } from 'path';
 import { HidrawRumble } from './main/hidraw';
+import { closeDebugWindows } from './main/debugWindow';
 
 const ROBOCOL_PORT = 20884;
 let socket = createSocket('udp4').bind(ROBOCOL_PORT);
 
+ipcMain.on('close', () => window.close()); // window.close() in the page skips the close event
 ipcMain.on('send', (_, packet, to) => _sendPacket(packet, to));
 socket.on('message', (packet, from) => _onPacket(packet.buffer, from));
 
@@ -44,6 +46,18 @@ function init() {
 
     // window.setMenu(null);
     window.loadFile('assets/index.html');
+
+    window.on('closed', closeDebugWindows);
+
+    let closing = false;
+    window.on('close', event => {
+        if (closing) return;
+        closing = true;
+        event.preventDefault();
+
+        window.webContents.send('close');
+        setTimeout(() => app.exit(), 1500);
+    });
 
     window.webContents.setWindowOpenHandler((details) => {
         let url = new URL(details.url);

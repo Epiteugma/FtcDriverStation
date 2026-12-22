@@ -4,7 +4,7 @@ import Heartbeat from '../librobocol/packets/heartbeat';
 import Telemetry from '../librobocol/packets/telemetry';
 import { RobotState } from '../librobocol/types';
 import Command from '../librobocol/packets/command';
-import Gamepad from '../librobocol/packets/gamepad';
+import Gamepad, { GamepadID } from '../librobocol/packets/gamepad';
 import { parseRumbleEffect, parseVendorProduct, RumblePlayer } from './rumble';
 
 export const connection = $state({
@@ -15,13 +15,13 @@ export const connection = $state({
     commandQueue: new Map<Command, number[]>(),
 
     seqNum: 0,
-    lastPing: 0,
     lastHeartbeat: 0,
 
     gamepad1: {
         index: -1,
         latestData: null,
         needsUpdate: false,
+        releasedAt: 0,
         bindLock: false,
         keyboard: false,
     },
@@ -30,6 +30,7 @@ export const connection = $state({
         index: -1,
         latestData: null,
         needsUpdate: false,
+        releasedAt: 0,
         bindLock: false,
         keyboard: false,
     },
@@ -155,6 +156,9 @@ const BATTERY_LEVEL_KEY = '$Robot$Battery$Level$';
 const NO_VOLTAGE_SENSOR_KEY = '$no$voltage$sensor$';
 const ASSUME_DISCONNECT_TIMER = 2000;
 
+let tick = 0;
+const handled: string[] = []; // the robot repeats a command when our ack is lost
+
 const discovery = new PeerDiscovery().serialize();
 
 export enum Commands {
@@ -197,7 +201,7 @@ function onTimerEnd() {
     switch (runningOpMode.flavor) {
         case 'TELEOP':
             if (robotControl.timer.time === 120 && robot.opModeState === OpModeState.Looping) {
-                sendCommand(Commands.InitOpMode, DEFAULT_OP_MODE_NAME);
+                stopOpMode();
             } else if (robotControl.timer.time === 8 && robot.opModeState === OpModeState.Init) {
                 sendCommand(Commands.RunOpMode, robot.activeOpMode);
             }
@@ -213,7 +217,7 @@ function onTimerEnd() {
                 robotControl.selectedOpMode = robotControl.queuedOpMode;
                 sendCommand(Commands.InitOpMode, robotControl.selectedOpMode);
             } else {
-                sendCommand(Commands.InitOpMode, DEFAULT_OP_MODE_NAME);
+                stopOpMode();
             }
 
             break;
@@ -244,13 +248,15 @@ function tickTimer() {
     robotControl.timer.formatted = ~~(time / 60) + ':' + (~~(time % 60) + '').padStart(2, '0');
 }
 
+// Called every 20 ms. SDK 12 rates: gamepads every 40 ms, heartbeat every 100 ms
 export function loop() {
-    requestAnimationFrame(loop);
+    tick++;
     tickTimer();
 
     if (!connection.active || Date.now() - connection.lastHeartbeat > ASSUME_DISCONNECT_TIMER && !!connection.remote) {
         if (connection.remote) rumble.stopAll();
         connection.remote = null;
+        clearCommands(command => !isStop(command));
         connection.seqNum = 0;
 
         robot.state = RobotState.Unknown;
@@ -260,9 +266,7 @@ export function loop() {
         return;
     }
 
-    if (Date.now() - connection.lastPing > 200) {
-        connection.lastPing = Date.now();
-
+    if (tick % 5 === 0) {
         if (!!connection.remote) {
             const heartbeat = new Heartbeat();
             heartbeat.seqNum = ++connection.seqNum;
@@ -277,40 +281,42 @@ export function loop() {
         }
     }
 
-    processQueuedCommands();
+    if (connection.remote) processQueuedCommands();
 
-    if (connection.gamepad1.latestData && connection.gamepad1.needsUpdate) {
-        if (connection.gamepad1.index === -1) {
-            connection.gamepad1.latestData = new Gamepad();
-            connection.gamepad1.latestData.user = 1;
-            connection.gamepad1.latestData.id = -2;
-        }
+    sendGamepads();
+}
 
-        connection.gamepad1.latestData.seqNum = ++connection.seqNum;
-        connection.gamepad1.latestData.timestamp = BigInt(Date.now());
+export function sendGamepads() {
+    sendGamepad(connection.gamepad1, 1);
+    sendGamepad(connection.gamepad2, 2);
+}
 
-        window.robocol.sendPacket(connection.gamepad1.latestData.serialize().buffer, connection.remote);
-        connection.gamepad1.needsUpdate = false;
+function sendGamepad(slot: any, user: number) {
+    if (!connection.remote || !slot.latestData) return;
+
+    if (slot.index === -1) {
+        if (slot.needsUpdate) slot.releasedAt = Date.now();
+        else if (Date.now() - slot.releasedAt > 1000) return;
+
+        slot.latestData = new Gamepad();
+        slot.latestData.user = user;
+        slot.latestData.id = GamepadID.Synthetic;
     }
 
-    if (connection.gamepad2.latestData && connection.gamepad2.needsUpdate) {
-        if (connection.gamepad2.index === -1) {
-            connection.gamepad2.latestData = new Gamepad();
-            connection.gamepad2.latestData.user = 2;
-            connection.gamepad2.latestData.id = -2;
-        }
+    if (!slot.needsUpdate && tick % 2) return;
 
-        connection.gamepad2.latestData.seqNum = ++connection.seqNum;
-        connection.gamepad2.latestData.timestamp = BigInt(Date.now());
+    slot.latestData.seqNum = ++connection.seqNum;
+    slot.latestData.timestamp = BigInt(Date.now());
 
-        window.robocol.sendPacket(connection.gamepad2.latestData.serialize().buffer, connection.remote);
-        connection.gamepad2.needsUpdate = false;
-    }
+    window.robocol.sendPacket(slot.latestData.serialize().buffer, connection.remote);
+    slot.needsUpdate = false;
 }
 
 export function sendCommand(name: string, extra?: any) {
-    if (!connection.remote) return;
+    if (connection.remote) queueCommand(name, extra);
+}
 
+function queueCommand(name: string, extra?: any) {
     let command = new Command();
 
     command.timestamp = BigInt(Date.now());
@@ -320,8 +326,40 @@ export function sendCommand(name: string, extra?: any) {
 
     console.log('%c -> ', 'background-color: hotpink; color: white', command);
 
-    window.robocol.sendPacket(command.serialize().buffer as ArrayBuffer, connection.remote);
+    if (connection.remote) window.robocol.sendPacket(command.serialize().buffer as ArrayBuffer, connection.remote);
     connection.commandQueue.set(command, [1, Date.now()]);
+}
+
+function isStop(command: Command) {
+    return command.name === Commands.InitOpMode && command.extra === DEFAULT_OP_MODE_NAME;
+}
+
+function clearCommands(match: (command: Command) => boolean) {
+    for (let command of [...connection.commandQueue.keys()]) {
+        if (match(command)) connection.commandQueue.delete(command);
+    }
+}
+
+// Repeated until acked and the robot reports the stop OpMode: the SDK acks a command before processing it.
+// A queued Init or Run is dropped, otherwise its retry would start the OpMode again.
+export function stopOpMode() {
+    robotControl.timer.start = null;
+
+    clearCommands(command => !isStop(command) && (command.name === Commands.InitOpMode || command.name === Commands.RunOpMode));
+    if (![...connection.commandQueue.keys()].some(isStop)) queueCommand(Commands.InitOpMode, DEFAULT_OP_MODE_NAME);
+}
+
+async function stopBeforeLeaving() {
+    if (!connection.remote) return;
+    stopOpMode();
+
+    let end = Date.now() + 1000;
+    while (connection.remote && Date.now() < end && [...connection.commandQueue.keys()].some(isStop)) await new Promise(done => setTimeout(done, 20));
+}
+
+export async function setActive(active: boolean) {
+    if (!active) await stopBeforeLeaving();
+    connection.active = active;
 }
 
 function processQueuedCommands() {
@@ -333,7 +371,7 @@ function processQueuedCommands() {
         window.robocol.sendPacket(command.serialize().buffer as ArrayBuffer, connection.remote);
         connection.commandQueue.set(command, [++attempts, Date.now()]);
 
-        if (attempts > 10) connection.commandQueue.delete(command);
+        if (attempts > 10 && !isStop(command)) connection.commandQueue.delete(command);
     }
 }
 
@@ -344,7 +382,6 @@ function handle(packet: DeserializeResult, from: string) {
 
         connection.remote = from;
         connection.seqNum = 0;
-        connection.lastPing = 0;
         connection.lastHeartbeat = Date.now();
 
         sendCommand(Commands.RequestActiveConfig);
@@ -389,6 +426,7 @@ function handleCommand(packet: Command) {
     if (packet.acknowledged) { // incoming ACK
         for (let [command] of connection.commandQueue) {
             if (command.name !== packet.name || command.timestamp !== packet.timestamp) continue;
+            if (isStop(command) && robot.activeOpMode !== DEFAULT_OP_MODE_NAME) break;
 
             connection.commandQueue.delete(command);
             break;
@@ -413,6 +451,12 @@ function handleCommand(packet: Command) {
 
     window.robocol.sendPacket(ack.serialize().buffer as ArrayBuffer, connection.remote);
 
+    let key = packet.name + packet.timestamp;
+    if (handled.includes(key)) return;
+
+    handled.push(key);
+    if (handled.length > 32) handled.shift();
+
     switch (packet.name) {
         case Commands.NotifyOpModeList:
             robot.opModes = packet.extra;
@@ -434,8 +478,8 @@ function handleCommand(packet: Command) {
             let opMode = robot.opModes.find(o => o.name === robot.activeOpMode);
 
             if (
-                opMode.flavor === 'AUTONOMOUS' && robotControl.timer.useAuto ||
-                opMode.flavor === 'TELEOP' && robotControl.timer.useTeleOp
+                opMode?.flavor === 'AUTONOMOUS' && robotControl.timer.useAuto ||
+                opMode?.flavor === 'TELEOP' && robotControl.timer.useTeleOp
             ) {
                 robotControl.timer.start = Date.now();
                 robotControl.timer.time = opMode.flavor === 'AUTONOMOUS' ? 30 : 120;
@@ -491,4 +535,9 @@ function handleCommand(packet: Command) {
 window.robocol.onPacket((raw, from) => {
     let packet = deserialize(new Uint8Array(raw));
     if (packet) handle(packet, from);
+});
+
+window.robocol.onClose(async () => {
+    await stopBeforeLeaving();
+    window.robocol.close();
 });
