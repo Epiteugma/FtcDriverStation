@@ -349,6 +349,19 @@ export function stopOpMode() {
     if (![...connection.commandQueue.keys()].some(isStop)) queueCommand(Commands.InitOpMode, DEFAULT_OP_MODE_NAME);
 }
 
+async function stopBeforeLeaving() {
+    if (!connection.remote) return;
+    stopOpMode();
+
+    let end = Date.now() + 1000;
+    while (connection.remote && Date.now() < end && [...connection.commandQueue.keys()].some(isStop)) await new Promise(done => setTimeout(done, 20));
+}
+
+export async function setActive(active: boolean) {
+    if (!active) await stopBeforeLeaving();
+    connection.active = active;
+}
+
 function processQueuedCommands() {
     let commandQueue = connection.commandQueue.entries();
 
@@ -522,4 +535,9 @@ function handleCommand(packet: Command) {
 window.robocol.onPacket((raw, from) => {
     let packet = deserialize(new Uint8Array(raw));
     if (packet) handle(packet, from);
+});
+
+window.robocol.onClose(async () => {
+    await stopBeforeLeaving();
+    window.robocol.close();
 });

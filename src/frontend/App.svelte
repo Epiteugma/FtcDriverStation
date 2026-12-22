@@ -9,7 +9,7 @@
     import Configuration from './tabs/Configuration.svelte';
 
     import { RobotState } from '../librobocol/types';
-    import { connection, robot, popouts, loop, DEFAULT_OP_MODE_NAME, OpModeState } from '../util/robocol.svelte';
+    import { connection, robot, popouts, loop, setActive, DEFAULT_OP_MODE_NAME, OpModeState } from '../util/robocol.svelte';
     import { onMount } from 'svelte';
 
     const tabs = [RobotControl, Configuration];
@@ -77,11 +77,11 @@
         </div>
 
         <RestartRobot height={20} width={20} style="margin-right: 20px" />
-        <Link bind:on={connection.active} style="margin-right: 20px" />
+        <Link bind:on={() => connection.active, setActive} style="margin-right: 20px" />
 
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div class="close" onclick={() => window.close()}></div>
+        <div class="close" onclick={() => window.robocol.close()}></div>
     </div>
 
     <div class="holder" class:pad>
