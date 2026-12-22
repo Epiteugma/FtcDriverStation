@@ -113,7 +113,7 @@
             else packet.b = false;
         }
 
-        gamepad.needsUpdate = needsUpdate(packet, oldPacket);
+        gamepad.needsUpdate ||= needsUpdate(packet, oldPacket);
         gamepad.latestData = packet;
     }
 
@@ -150,7 +150,7 @@
         packet.dpadLeft = pressedKeys.has('KeyJ');
         packet.dpadRight = pressedKeys.has('KeyL');
 
-        gamepad.needsUpdate = needsUpdate(packet, oldPacket);
+        gamepad.needsUpdate ||= needsUpdate(packet, oldPacket);
         gamepad.latestData = packet;
     }
 

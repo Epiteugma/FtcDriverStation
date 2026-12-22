@@ -4,7 +4,7 @@ import Heartbeat from '../librobocol/packets/heartbeat';
 import Telemetry from '../librobocol/packets/telemetry';
 import { RobotState } from '../librobocol/types';
 import Command from '../librobocol/packets/command';
-import Gamepad from '../librobocol/packets/gamepad';
+import Gamepad, { GamepadID } from '../librobocol/packets/gamepad';
 import { parseRumbleEffect, parseVendorProduct, RumblePlayer } from './rumble';
 
 export const connection = $state({
@@ -15,13 +15,13 @@ export const connection = $state({
     commandQueue: new Map<Command, number[]>(),
 
     seqNum: 0,
-    lastPing: 0,
     lastHeartbeat: 0,
 
     gamepad1: {
         index: -1,
         latestData: null,
         needsUpdate: false,
+        releasedAt: 0,
         bindLock: false,
         keyboard: false,
     },
@@ -30,6 +30,7 @@ export const connection = $state({
         index: -1,
         latestData: null,
         needsUpdate: false,
+        releasedAt: 0,
         bindLock: false,
         keyboard: false,
     },
@@ -155,6 +156,8 @@ const BATTERY_LEVEL_KEY = '$Robot$Battery$Level$';
 const NO_VOLTAGE_SENSOR_KEY = '$no$voltage$sensor$';
 const ASSUME_DISCONNECT_TIMER = 2000;
 
+let tick = 0;
+
 const discovery = new PeerDiscovery().serialize();
 
 export enum Commands {
@@ -244,7 +247,9 @@ function tickTimer() {
     robotControl.timer.formatted = ~~(time / 60) + ':' + (~~(time % 60) + '').padStart(2, '0');
 }
 
+// Called every 20 ms. SDK 12 rates: gamepads every 40 ms, heartbeat every 100 ms
 export function loop() {
+    tick++;
     tickTimer();
 
     if (!connection.active || Date.now() - connection.lastHeartbeat > ASSUME_DISCONNECT_TIMER && !!connection.remote) {
@@ -259,9 +264,7 @@ export function loop() {
         return;
     }
 
-    if (Date.now() - connection.lastPing > 200) {
-        connection.lastPing = Date.now();
-
+    if (tick % 5 === 0) {
         if (!!connection.remote) {
             const heartbeat = new Heartbeat();
             heartbeat.seqNum = ++connection.seqNum;
@@ -278,33 +281,29 @@ export function loop() {
 
     processQueuedCommands();
 
-    if (connection.gamepad1.latestData && connection.gamepad1.needsUpdate) {
-        if (connection.gamepad1.index === -1) {
-            connection.gamepad1.latestData = new Gamepad();
-            connection.gamepad1.latestData.user = 1;
-            connection.gamepad1.latestData.id = -2;
-        }
+    sendGamepad(connection.gamepad1, 1);
+    sendGamepad(connection.gamepad2, 2);
+}
 
-        connection.gamepad1.latestData.seqNum = ++connection.seqNum;
-        connection.gamepad1.latestData.timestamp = BigInt(Date.now());
+function sendGamepad(slot: any, user: number) {
+    if (!connection.remote || !slot.latestData) return;
 
-        window.robocol.sendPacket(connection.gamepad1.latestData.serialize().buffer, connection.remote);
-        connection.gamepad1.needsUpdate = false;
+    if (slot.index === -1) {
+        if (slot.needsUpdate) slot.releasedAt = Date.now();
+        else if (Date.now() - slot.releasedAt > 1000) return;
+
+        slot.latestData = new Gamepad();
+        slot.latestData.user = user;
+        slot.latestData.id = GamepadID.Synthetic;
     }
 
-    if (connection.gamepad2.latestData && connection.gamepad2.needsUpdate) {
-        if (connection.gamepad2.index === -1) {
-            connection.gamepad2.latestData = new Gamepad();
-            connection.gamepad2.latestData.user = 2;
-            connection.gamepad2.latestData.id = -2;
-        }
+    if (!slot.needsUpdate && tick % 2) return;
 
-        connection.gamepad2.latestData.seqNum = ++connection.seqNum;
-        connection.gamepad2.latestData.timestamp = BigInt(Date.now());
+    slot.latestData.seqNum = ++connection.seqNum;
+    slot.latestData.timestamp = BigInt(Date.now());
 
-        window.robocol.sendPacket(connection.gamepad2.latestData.serialize().buffer, connection.remote);
-        connection.gamepad2.needsUpdate = false;
-    }
+    window.robocol.sendPacket(slot.latestData.serialize().buffer, connection.remote);
+    slot.needsUpdate = false;
 }
 
 export function sendCommand(name: string, extra?: any) {
@@ -343,7 +342,6 @@ function handle(packet: DeserializeResult, from: string) {
 
         connection.remote = from;
         connection.seqNum = 0;
-        connection.lastPing = 0;
         connection.lastHeartbeat = Date.now();
 
         sendCommand(Commands.RequestActiveConfig);
