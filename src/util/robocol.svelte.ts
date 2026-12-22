@@ -157,6 +157,7 @@ const NO_VOLTAGE_SENSOR_KEY = '$no$voltage$sensor$';
 const ASSUME_DISCONNECT_TIMER = 2000;
 
 let tick = 0;
+const handled: string[] = []; // the robot repeats a command when our ack is lost
 
 const discovery = new PeerDiscovery().serialize();
 
@@ -200,7 +201,7 @@ function onTimerEnd() {
     switch (runningOpMode.flavor) {
         case 'TELEOP':
             if (robotControl.timer.time === 120 && robot.opModeState === OpModeState.Looping) {
-                sendCommand(Commands.InitOpMode, DEFAULT_OP_MODE_NAME);
+                stopOpMode();
             } else if (robotControl.timer.time === 8 && robot.opModeState === OpModeState.Init) {
                 sendCommand(Commands.RunOpMode, robot.activeOpMode);
             }
@@ -216,7 +217,7 @@ function onTimerEnd() {
                 robotControl.selectedOpMode = robotControl.queuedOpMode;
                 sendCommand(Commands.InitOpMode, robotControl.selectedOpMode);
             } else {
-                sendCommand(Commands.InitOpMode, DEFAULT_OP_MODE_NAME);
+                stopOpMode();
             }
 
             break;
@@ -255,6 +256,7 @@ export function loop() {
     if (!connection.active || Date.now() - connection.lastHeartbeat > ASSUME_DISCONNECT_TIMER && !!connection.remote) {
         if (connection.remote) rumble.stopAll();
         connection.remote = null;
+        clearCommands(command => !isStop(command));
         connection.seqNum = 0;
 
         robot.state = RobotState.Unknown;
@@ -279,7 +281,7 @@ export function loop() {
         }
     }
 
-    processQueuedCommands();
+    if (connection.remote) processQueuedCommands();
 
     sendGamepads();
 }
@@ -311,8 +313,10 @@ function sendGamepad(slot: any, user: number) {
 }
 
 export function sendCommand(name: string, extra?: any) {
-    if (!connection.remote) return;
+    if (connection.remote) queueCommand(name, extra);
+}
 
+function queueCommand(name: string, extra?: any) {
     let command = new Command();
 
     command.timestamp = BigInt(Date.now());
@@ -322,8 +326,27 @@ export function sendCommand(name: string, extra?: any) {
 
     console.log('%c -> ', 'background-color: hotpink; color: white', command);
 
-    window.robocol.sendPacket(command.serialize().buffer as ArrayBuffer, connection.remote);
+    if (connection.remote) window.robocol.sendPacket(command.serialize().buffer as ArrayBuffer, connection.remote);
     connection.commandQueue.set(command, [1, Date.now()]);
+}
+
+function isStop(command: Command) {
+    return command.name === Commands.InitOpMode && command.extra === DEFAULT_OP_MODE_NAME;
+}
+
+function clearCommands(match: (command: Command) => boolean) {
+    for (let command of [...connection.commandQueue.keys()]) {
+        if (match(command)) connection.commandQueue.delete(command);
+    }
+}
+
+// Repeated until acked and the robot reports the stop OpMode: the SDK acks a command before processing it.
+// A queued Init or Run is dropped, otherwise its retry would start the OpMode again.
+export function stopOpMode() {
+    robotControl.timer.start = null;
+
+    clearCommands(command => !isStop(command) && (command.name === Commands.InitOpMode || command.name === Commands.RunOpMode));
+    if (![...connection.commandQueue.keys()].some(isStop)) queueCommand(Commands.InitOpMode, DEFAULT_OP_MODE_NAME);
 }
 
 function processQueuedCommands() {
@@ -335,7 +358,7 @@ function processQueuedCommands() {
         window.robocol.sendPacket(command.serialize().buffer as ArrayBuffer, connection.remote);
         connection.commandQueue.set(command, [++attempts, Date.now()]);
 
-        if (attempts > 10) connection.commandQueue.delete(command);
+        if (attempts > 10 && !isStop(command)) connection.commandQueue.delete(command);
     }
 }
 
@@ -390,6 +413,7 @@ function handleCommand(packet: Command) {
     if (packet.acknowledged) { // incoming ACK
         for (let [command] of connection.commandQueue) {
             if (command.name !== packet.name || command.timestamp !== packet.timestamp) continue;
+            if (isStop(command) && robot.activeOpMode !== DEFAULT_OP_MODE_NAME) break;
 
             connection.commandQueue.delete(command);
             break;
@@ -414,6 +438,12 @@ function handleCommand(packet: Command) {
 
     window.robocol.sendPacket(ack.serialize().buffer as ArrayBuffer, connection.remote);
 
+    let key = packet.name + packet.timestamp;
+    if (handled.includes(key)) return;
+
+    handled.push(key);
+    if (handled.length > 32) handled.shift();
+
     switch (packet.name) {
         case Commands.NotifyOpModeList:
             robot.opModes = packet.extra;
@@ -435,8 +465,8 @@ function handleCommand(packet: Command) {
             let opMode = robot.opModes.find(o => o.name === robot.activeOpMode);
 
             if (
-                opMode.flavor === 'AUTONOMOUS' && robotControl.timer.useAuto ||
-                opMode.flavor === 'TELEOP' && robotControl.timer.useTeleOp
+                opMode?.flavor === 'AUTONOMOUS' && robotControl.timer.useAuto ||
+                opMode?.flavor === 'TELEOP' && robotControl.timer.useTeleOp
             ) {
                 robotControl.timer.start = Date.now();
                 robotControl.timer.time = opMode.flavor === 'AUTONOMOUS' ? 30 : 120;
