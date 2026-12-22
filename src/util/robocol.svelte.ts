@@ -281,6 +281,10 @@ export function loop() {
 
     processQueuedCommands();
 
+    sendGamepads();
+}
+
+export function sendGamepads() {
     sendGamepad(connection.gamepad1, 1);
     sendGamepad(connection.gamepad2, 2);
 }
