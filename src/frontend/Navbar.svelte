@@ -1,7 +1,15 @@
 <script lang="ts">
+    import { connection, showNotice } from '../util/robocol.svelte';
     import PeerDiscovery from "../librobocol/packets/peerDiscovery";
 
     let { tab = $bindable(0) } = $props();
+
+    async function openTool(tool: 'dashboard' | 'panels', name: string) {
+        if (await window.robocol.openDebugTool(connection.remote, tool)) return;
+
+        tab = 0;
+        showNotice(`${name} is not available on the robot`);
+    }
 </script>
 
 <div class="nav">
@@ -19,6 +27,22 @@
         </svg>
 
         Configuration
+    </button>
+
+    <button disabled={!connection.remote} onclick={() => openTool('dashboard', 'FTC Dashboard')}>
+        <svg style="background: #0a8f6a" xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960">
+            <path d="M160-160v-280h140v280H160Zm250 0v-640h140v640H410Zm250 0v-440h140v440H660Z"/>
+        </svg>
+
+        FTC Dashboard
+    </button>
+
+    <button disabled={!connection.remote} onclick={() => openTool('panels', 'Panels')}>
+        <svg style="background: #333" xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960">
+            <path d="M160-160v-300h300v300H160Zm340 0v-300h300v300H500ZM160-500v-300h640v300H160Z"/>
+        </svg>
+
+        Panels
     </button>
 
     <span>
@@ -100,6 +124,10 @@
         margin-top: auto;
         margin-bottom: 5px;
         margin-left: 15px;
+    }
+
+    button:disabled {
+        opacity: 0.5;
     }
 
     button.active {

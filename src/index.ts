@@ -4,6 +4,7 @@ import type { RemoteInfo } from 'dgram';
 import { app, ipcMain, BrowserWindow } from 'electron';
 import { join } from 'path';
 import { HidrawRumble } from './main/hidraw';
+import { closeDebugWindows } from './main/debugWindow';
 
 const ROBOCOL_PORT = 20884;
 let socket = createSocket('udp4').bind(ROBOCOL_PORT);
@@ -45,6 +46,8 @@ function init() {
 
     // window.setMenu(null);
     window.loadFile('assets/index.html');
+
+    window.on('closed', closeDebugWindows);
 
     let closing = false;
     window.on('close', event => {
