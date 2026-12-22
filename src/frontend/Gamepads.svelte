@@ -31,8 +31,6 @@
     let ids = $state({ 1: '', 2: '' });
 
     function poll() {
-        requestAnimationFrame(poll);
-
         let gamepads = navigator.getGamepads();
 
         if (gamepadDebug) for (const g of gamepads) debugLog(g);
@@ -276,7 +274,7 @@
         ].includes(code);
     }
 
-    poll();
+    setInterval(poll, 20);
 </script>
 
 <svelte:window onkeydown={onKeydown} onkeyup={onKeyup} />

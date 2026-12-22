@@ -245,7 +245,6 @@ function tickTimer() {
 }
 
 export function loop() {
-    requestAnimationFrame(loop);
     tickTimer();
 
     if (!connection.active || Date.now() - connection.lastHeartbeat > ASSUME_DISCONNECT_TIMER && !!connection.remote) {

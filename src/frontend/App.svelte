@@ -34,7 +34,9 @@
         return opMode;
     }
 
-    onMount(() => loop());
+    onMount(() => {
+        setInterval(loop, 20);
+    });
 </script>
 
 <svelte:window onbeforeunload={(event) => {
